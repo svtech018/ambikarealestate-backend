@@ -10,6 +10,7 @@ import com.realestate.entity.PropertyImage;
 import com.realestate.repository.PropertyImageRepository;
 import com.realestate.repository.PropertyRepository;
 import com.realestate.repository.PropertySpecification;
+import com.realestate.storage.PropertyImageStorage;
 import com.realestate.user.service.UserPropertyService;
 import com.realestate.util.PropertySearchValidator;
 import org.springframework.data.domain.Page;
@@ -31,17 +32,21 @@ public class UserPropertyServiceImpl implements UserPropertyService {
     private final PropertyImageRepository propertyImageRepository;
     private final PropertySearchValidator propertySearchValidator;
     private final PropertyMapper propertyMapper;
+    private final PropertyImageStorage propertyImageStorage;
 
     public UserPropertyServiceImpl(PropertyRepository propertyRepository,
             PropertyImageRepository propertyImageRepository,
             PropertySearchValidator propertySearchValidator,
-            PropertyMapper propertyMapper) {
+            PropertyMapper propertyMapper,
+            PropertyImageStorage propertyImageStorage) {
         this.propertyRepository = Objects.requireNonNull(propertyRepository, "PropertyRepository cannot be null");
         this.propertyImageRepository = Objects.requireNonNull(propertyImageRepository,
                 "PropertyImageRepository cannot be null");
         this.propertySearchValidator = Objects.requireNonNull(propertySearchValidator,
                 "PropertySearchValidator cannot be null");
         this.propertyMapper = Objects.requireNonNull(propertyMapper, "PropertyMapper cannot be null");
+        this.propertyImageStorage = Objects.requireNonNull(propertyImageStorage,
+                "PropertyImageStorage cannot be null");
     }
 
     @Override
@@ -137,6 +142,18 @@ public class UserPropertyServiceImpl implements UserPropertyService {
     public PropertyImage getPropertyImageById(Long imageId) {
         return propertyImageRepository.findById(imageId)
                 .orElseThrow(() -> new RuntimeException("Property image not found with ID: " + imageId));
+    }
+
+    @Override
+    public byte[] getPropertyImageBytes(Long imageId) {
+        return propertyImageStorage.read(imageId).orElseGet(() -> {
+            PropertyImage image = getPropertyImageById(imageId);
+            byte[] data = image.getImageData();
+            if (data != null && data.length > 0) {
+                propertyImageStorage.write(imageId, data, image.getContentType());
+            }
+            return data;
+        });
     }
 
     private Pageable applySorting(PropertySearchCriteria criteria, Pageable pageable) {

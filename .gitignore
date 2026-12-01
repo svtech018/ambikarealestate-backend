@@ -26,3 +26,23 @@ Thumbs.db
 
 # Uploaded files / local runtime data
 uploads/
+
+# Migration / planning leftovers (do not commit)
+backups/
+docs/
+infra/
+.env.supabase.example
+docker-compose.migrate.yml
+docker-compose.supabase.yml
+deploy/_gen_env_from_railway.py
+deploy/debug-pg-auth.sh
+deploy/dump-railway.sh
+deploy/fix-pg18-volume.sh
+deploy/full-restore.sh
+deploy/restore-local.sh
+deploy/restore-on-oci.sh
+deploy/restore-to-supabase.sh
+deploy/retest-micro.sh
+deploy/start-api-supabase.sh
+deploy/start-micro.sh
+deploy/supabase_ipv6_proxy.py

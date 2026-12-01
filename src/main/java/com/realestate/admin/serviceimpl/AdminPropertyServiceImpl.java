@@ -2,12 +2,13 @@ package com.realestate.admin.serviceimpl;
 
 import com.realestate.dto.AdminPropertyDTO;
 import com.realestate.admin.service.AdminPropertyService;
+import com.realestate.common.constants.PropertyStatus;
 import com.realestate.common.mapper.PropertyMapper;
 import com.realestate.entity.Property;
 import com.realestate.entity.PropertyImage;
-import com.realestate.repository.PropertyImageRepository;
 import com.realestate.repository.PropertyRepository;
 import com.realestate.repository.InquiryRepository;
+import com.realestate.storage.PropertyImageStorage;
 import org.springframework.http.MediaType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,18 +28,18 @@ import java.util.stream.Collectors;
 public class AdminPropertyServiceImpl implements AdminPropertyService {
 
     private final PropertyRepository propertyRepository;
-    private final PropertyImageRepository propertyImageRepository;
     private final InquiryRepository inquiryRepository;
     private final PropertyMapper propertyMapper;
+    private final PropertyImageStorage propertyImageStorage;
 
     public AdminPropertyServiceImpl(PropertyRepository propertyRepository,
-            PropertyImageRepository propertyImageRepository,
             InquiryRepository inquiryRepository,
-            PropertyMapper propertyMapper) {
+            PropertyMapper propertyMapper,
+            PropertyImageStorage propertyImageStorage) {
         this.propertyRepository = propertyRepository;
-        this.propertyImageRepository = propertyImageRepository;
         this.inquiryRepository = inquiryRepository;
         this.propertyMapper = propertyMapper;
+        this.propertyImageStorage = propertyImageStorage;
     }
 
     @Override
@@ -46,29 +47,75 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
         Property property = propertyMapper.toEntity(dto);
         syncPropertyImages(property, dto.getImageUrls());
         Property saved = propertyRepository.save(property);
+        persistImagesToDiskAndClearBytea(saved);
         // Reload with images so IDs are guaranteed to be set before mapping
         return propertyMapper.toAdminDTO(saved);
     }
 
     @Override
     public AdminPropertyDTO updateProperty(Long propertyId, AdminPropertyDTO dto) {
-        Property property = propertyRepository.findById(propertyId)
+        Property property = propertyRepository.findByIdWithImages(propertyId)
                 .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
 
         propertyMapper.updateEntityFromDTO(property, dto);
         syncPropertyImages(property, dto.getImageUrls());
 
         Property saved = propertyRepository.save(property);
+        persistImagesToDiskAndClearBytea(saved);
+        return propertyMapper.toAdminDTO(saved);
+    }
+
+    @Override
+    public AdminPropertyDTO updatePropertyStatus(Long propertyId, PropertyStatus status) {
+        if (status == null) {
+            throw new RuntimeException("Property status is required");
+        }
+        Property property = propertyRepository.findByIdWithImages(propertyId)
+                .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+        property.setStatus(status);
+        Property saved = propertyRepository.save(property);
         return propertyMapper.toAdminDTO(saved);
     }
 
     @Override
     public void deleteProperty(Long propertyId) {
-        Property property = propertyRepository.findById(propertyId)
+        Property property = propertyRepository.findByIdWithImages(propertyId)
                 .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+
+        // Remove image files from disk, then clear the collection so orphanRemoval
+        // deletes DB rows cleanly (avoid bulk-delete vs persistence-context conflicts).
+        if (property.getPropertyImages() != null) {
+            for (PropertyImage image : property.getPropertyImages()) {
+                if (image.getId() != null) {
+                    propertyImageStorage.delete(image.getId());
+                }
+            }
+            property.getPropertyImages().clear();
+        }
+
         inquiryRepository.deleteByProperty_Id(propertyId);
-        propertyImageRepository.deleteByProperty_Id(propertyId);
         propertyRepository.delete(property);
+    }
+
+    private void persistImagesToDiskAndClearBytea(Property property) {
+        if (property.getPropertyImages() == null) {
+            return;
+        }
+        boolean changed = false;
+        for (PropertyImage image : property.getPropertyImages()) {
+            if (image.getId() == null) {
+                continue;
+            }
+            byte[] data = image.getImageData();
+            if (data != null && data.length > 0) {
+                propertyImageStorage.write(image.getId(), data, image.getContentType());
+                image.setImageData(null);
+                changed = true;
+            }
+        }
+        if (changed) {
+            propertyRepository.save(property);
+        }
     }
 
     @Override
@@ -82,7 +129,7 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
     @Override
     @Transactional(readOnly = true)
     public Page<AdminPropertyDTO> getAllProperties(Pageable pageable) {
-        return propertyRepository.findAll(pageable).map(propertyMapper::toAdminDTO);
+        return propertyRepository.findAllWithImages(pageable).map(propertyMapper::toAdminDTO);
     }
 
     private void syncPropertyImages(Property property, List<String> requestedImages) {
@@ -90,9 +137,13 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
             return;
         }
 
+        if (property.getPropertyImages() == null) {
+            property.setPropertyImages(new ArrayList<>());
+        }
+
         Map<Long, PropertyImage> existingImages = property.getPropertyImages().stream()
                 .filter(image -> image.getId() != null)
-                .collect(Collectors.toMap(PropertyImage::getId, Function.identity()));
+                .collect(Collectors.toMap(PropertyImage::getId, Function.identity(), (left, right) -> left));
 
         List<PropertyImage> nextImages = new ArrayList<>();
         int sortOrder = 0;

@@ -96,4 +96,9 @@ public interface PropertyRepository extends JpaRepository<Property, Long>, JpaSp
         @EntityGraph(attributePaths = { "propertyImages" }, type = EntityGraph.EntityGraphType.LOAD)
         @Query("SELECT p FROM Property p WHERE p.id = :id")
         Optional<Property> findByIdWithImages(@Param("id") Long id);
+
+        @EntityGraph(attributePaths = { "propertyImages" }, type = EntityGraph.EntityGraphType.LOAD)
+        @Query(value = "SELECT DISTINCT p FROM Property p",
+                        countQuery = "SELECT COUNT(p) FROM Property p")
+        Page<Property> findAllWithImages(Pageable pageable);
 }

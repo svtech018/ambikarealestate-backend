@@ -56,7 +56,8 @@ class UserPropertyServiceImplTest {
         @BeforeEach
         void setUp() {
                 userPropertyService = new UserPropertyServiceImpl(propertyRepository, propertyImageRepository,
-                                propertySearchValidator, propertyMapper);
+                                propertySearchValidator, propertyMapper,
+                                org.mockito.Mockito.mock(com.realestate.storage.PropertyImageStorage.class));
 
                 // Create test properties
                 testProperty1 = Property.builder()
