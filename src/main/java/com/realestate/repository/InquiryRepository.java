@@ -5,6 +5,7 @@ import com.realestate.entity.Property;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -33,8 +34,10 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
     long countByProperty_Id(Long propertyId);
 
     // Delete inquiries belonging to a specific property (used when removing a
-    // property)
-    void deleteByProperty_Id(Long propertyId);
+    // property). Explicit query avoids persistence-context conflicts on property delete.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM Inquiry i WHERE i.property.id = :propertyId")
+    void deleteByProperty_Id(@Param("propertyId") Long propertyId);
 
     @Query("SELECT i FROM Inquiry i WHERE i.property.id = :propertyId ORDER BY i.submittedAt DESC")
     Page<Inquiry> findRecentInquiriesForProperty(@Param("propertyId") Long propertyId, Pageable pageable);

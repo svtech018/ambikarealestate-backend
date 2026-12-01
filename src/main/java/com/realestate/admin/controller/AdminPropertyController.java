@@ -1,6 +1,7 @@
 package com.realestate.admin.controller;
 
 import com.realestate.admin.service.AdminPropertyService;
+import com.realestate.common.constants.PropertyStatus;
 import com.realestate.dto.AdminPropertyDTO;
 import com.realestate.dto.ApiResponse;
 import jakarta.validation.Valid;
@@ -37,6 +38,14 @@ public class AdminPropertyController {
             @Valid @RequestBody AdminPropertyDTO dto) {
         AdminPropertyDTO updated = adminPropertyService.updateProperty(propertyId, dto);
         return ResponseEntity.ok(new ApiResponse<>(true, "Property updated successfully", updated));
+    }
+
+    @PatchMapping("/{propertyId}/status")
+    public ResponseEntity<ApiResponse<AdminPropertyDTO>> updatePropertyStatus(
+            @PathVariable Long propertyId,
+            @RequestParam PropertyStatus status) {
+        AdminPropertyDTO updated = adminPropertyService.updatePropertyStatus(propertyId, status);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Property status updated successfully", updated));
     }
 
     @DeleteMapping("/{propertyId}")

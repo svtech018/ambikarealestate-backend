@@ -32,7 +32,7 @@ public class PropertyImage extends BaseEntity {
     @Lob
     @JdbcType(VarbinaryJdbcType.class)
     @Basic(fetch = FetchType.LAZY)
-    @Column(name = "image_data", nullable = false)
+    @Column(name = "image_data")
     private byte[] imageData;
 
     @Column(name = "content_type", nullable = false, length = 100)

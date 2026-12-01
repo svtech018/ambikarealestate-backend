@@ -93,4 +93,7 @@ public interface UserPropertyService {
     void incrementViewCount(Long propertyId);
 
     PropertyImage getPropertyImageById(Long imageId);
+
+    /** Prefers local disk; falls back to DB BYTEA once and caches to disk. */
+    byte[] getPropertyImageBytes(Long imageId);
 }

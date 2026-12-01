@@ -249,8 +249,12 @@ public class UserPropertyController {
 
         try {
             PropertyImage image = userPropertyService.getPropertyImageById(imageId);
+            if (image == null) {
+                return ResponseEntity.notFound().build();
+            }
 
-            if (image == null || image.getImageData() == null || image.getImageData().length == 0) {
+            byte[] bytes = userPropertyService.getPropertyImageBytes(imageId);
+            if (bytes == null || bytes.length == 0) {
                 return ResponseEntity.notFound().build();
             }
 
@@ -268,7 +272,7 @@ public class UserPropertyController {
                             "inline; filename=\""
                                     + (image.getFileName() != null ? image.getFileName() : "property-image")
                                     + "\"")
-                    .body(image.getImageData());
+                    .body(bytes);
         } catch (RuntimeException e) {
             // Image not found or other runtime error
             return ResponseEntity.notFound().build();
