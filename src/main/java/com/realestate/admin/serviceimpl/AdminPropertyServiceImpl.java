@@ -14,12 +14,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -54,8 +57,7 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
 
     @Override
     public AdminPropertyDTO updateProperty(Long propertyId, AdminPropertyDTO dto) {
-        Property property = propertyRepository.findByIdWithImages(propertyId)
-                .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+        Property property = requireUniquePropertyWithImages(propertyId);
 
         propertyMapper.updateEntityFromDTO(property, dto);
         syncPropertyImages(property, dto.getImageUrls());
@@ -70,8 +72,7 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
         if (status == null) {
             throw new RuntimeException("Property status is required");
         }
-        Property property = propertyRepository.findByIdWithImages(propertyId)
-                .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+        Property property = requireUniquePropertyWithImages(propertyId);
         property.setStatus(status);
         Property saved = propertyRepository.save(property);
         return propertyMapper.toAdminDTO(saved);
@@ -79,22 +80,61 @@ public class AdminPropertyServiceImpl implements AdminPropertyService {
 
     @Override
     public void deleteProperty(Long propertyId) {
-        Property property = propertyRepository.findByIdWithImages(propertyId)
-                .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+        Property property = requireUniquePropertyWithImages(propertyId);
 
-        // Remove image files from disk, then clear the collection so orphanRemoval
-        // deletes DB rows cleanly (avoid bulk-delete vs persistence-context conflicts).
+        List<Long> imageIds = property.getPropertyImages() == null
+                ? List.of()
+                : property.getPropertyImages().stream()
+                        .map(PropertyImage::getId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toList());
+
+        // Clear collection so orphanRemoval deletes DB image rows with the property.
+        // Disk files are removed only after a successful commit.
         if (property.getPropertyImages() != null) {
-            for (PropertyImage image : property.getPropertyImages()) {
-                if (image.getId() != null) {
-                    propertyImageStorage.delete(image.getId());
-                }
-            }
             property.getPropertyImages().clear();
         }
 
         inquiryRepository.deleteByProperty_Id(propertyId);
         propertyRepository.delete(property);
+
+        scheduleImageFileDeletionAfterCommit(imageIds);
+    }
+
+    private Property requireUniquePropertyWithImages(Long propertyId) {
+        long matches = propertyRepository.countRawById(propertyId);
+        if (matches == 0) {
+            throw new RuntimeException("Property not found with ID: " + propertyId);
+        }
+        if (matches > 1) {
+            throw new RuntimeException(
+                    "Refusing to modify property ID " + propertyId
+                            + " because " + matches
+                            + " rows share that ID. Repair duplicate IDs before continuing.");
+        }
+        return propertyRepository.findByIdWithImages(propertyId)
+                .orElseThrow(() -> new RuntimeException("Property not found with ID: " + propertyId));
+    }
+
+    private void scheduleImageFileDeletionAfterCommit(List<Long> imageIds) {
+        if (imageIds == null || imageIds.isEmpty()) {
+            return;
+        }
+        Runnable deleteFiles = () -> {
+            for (Long imageId : imageIds) {
+                propertyImageStorage.delete(imageId);
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteFiles.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteFiles.run();
+            }
+        });
     }
 
     private void persistImagesToDiskAndClearBytea(Property property) {

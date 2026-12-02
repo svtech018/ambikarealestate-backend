@@ -69,7 +69,7 @@ public class PropertyImageStorage {
             return;
         }
         try (Stream<Path> stream = Files.list(root)) {
-            stream.filter(path -> path.getFileName().toString().startsWith(imageId + "."))
+            stream.filter(path -> matchesImageId(path, imageId))
                     .forEach(path -> {
                         try {
                             Files.deleteIfExists(path);
@@ -88,14 +88,27 @@ public class PropertyImageStorage {
         }
         try (Stream<Path> stream = Files.list(root)) {
             return stream
-                    .filter(path -> {
-                        String name = path.getFileName().toString();
-                        return name.equals(imageId + ".bin")
-                                || name.startsWith(imageId + ".");
-                    })
+                    .filter(path -> matchesImageId(path, imageId))
                     .findFirst();
         } catch (IOException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Match {@code <id>.<ext>} exactly. A naive {@code startsWith(id + ".")} would
+     * also match higher ids (e.g. id 4 matching {@code 40.jpg} / {@code 430.jpg}).
+     */
+    private static boolean matchesImageId(Path path, Long imageId) {
+        String name = path.getFileName().toString();
+        int dot = name.indexOf('.');
+        if (dot <= 0) {
+            return false;
+        }
+        try {
+            return Long.parseLong(name.substring(0, dot)) == imageId;
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 

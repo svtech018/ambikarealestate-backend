@@ -101,4 +101,7 @@ public interface PropertyRepository extends JpaRepository<Property, Long>, JpaSp
         @Query(value = "SELECT DISTINCT p FROM Property p",
                         countQuery = "SELECT COUNT(p) FROM Property p")
         Page<Property> findAllWithImages(Pageable pageable);
+
+        @Query(value = "SELECT COUNT(*) FROM properties WHERE id = :id", nativeQuery = true)
+        long countRawById(@Param("id") Long id);
 }
